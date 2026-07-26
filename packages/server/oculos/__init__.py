@@ -1,3 +1,3 @@
-"""OculOS — The control plane for AI agents."""
+"""OculOS — Open-source visual AI workflow builder."""
 
 __version__ = "0.1.0"

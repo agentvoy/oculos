@@ -23,7 +23,7 @@ router = APIRouter(prefix="/api/settings", tags=["settings"])
 @router.get("")
 async def get_settings(request: Request):
     db = get_db()
-    agents_count = await db.get_agents_count()
+    workflows_count = await db.get_workflows_count()
     total_cost = await db.get_total_cost()
     user = getattr(request.state, "user", None)
 
@@ -38,7 +38,7 @@ async def get_settings(request: Request):
         } if user else None,
         "server": {
             "version": __version__,
-            "agents_count": agents_count,
+            "workflows_count": workflows_count,
             "total_cost": total_cost,
         },
     }

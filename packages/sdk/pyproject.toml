@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "oculos-sdk"
 version = "0.1.0"
-description = "SDK for instrumenting AI agents with OculOS."
+description = "SDK for triggering and monitoring OculOS workflow runs."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"

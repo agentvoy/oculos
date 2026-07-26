@@ -1,9 +1,10 @@
-"""OculOS SDK client — register agents, report cost/traces."""
+"""OculOS SDK client — register workflows, trigger runs, report cost/traces."""
 
 from __future__ import annotations
 
 import uuid
 import logging
+import warnings
 from contextlib import contextmanager
 from datetime import datetime
 from typing import Any
@@ -17,10 +18,10 @@ logger = logging.getLogger("oculos_sdk")
 DEFAULT_SERVER = "http://localhost:9090"
 
 
-class TaskContext:
-    """Context manager for tracking a task with optional budget."""
+class RunContext:
+    """Context manager for tracking a workflow run with optional cost budget."""
 
-    def __init__(self, client: Oculos, name: str, budget: str | None = None):
+    def __init__(self, client: "Oculos", name: str, budget: str | None = None):
         self.client = client
         self.name = name
         self.budget = budget
@@ -44,7 +45,7 @@ class TaskContext:
         self.client._send_trace_event(
             trace_id=self.trace_id,
             event_type=TraceEventType.agent_complete,
-            data={"task": self.name, "result_preview": str(result)[:200] if result else None},
+            data={"run": self.name, "result_preview": str(result)[:200] if result else None},
             cost=self._total_cost,
         )
 
@@ -52,7 +53,7 @@ class TaskContext:
         self.client._send_trace_event(
             trace_id=self.trace_id,
             event_type=TraceEventType.agent_start,
-            data={"task": self.name, "budget": self.budget},
+            data={"run": self.name, "budget": self.budget},
         )
         return self
 
@@ -61,22 +62,41 @@ class TaskContext:
             self.client._send_trace_event(
                 trace_id=self.trace_id,
                 event_type=TraceEventType.error,
-                data={"task": self.name, "error": str(exc_val)},
+                data={"run": self.name, "error": str(exc_val)},
                 cost=self._total_cost,
             )
         return False
 
 
+# Deprecated alias
+TaskContext = RunContext
+
+
 class Oculos:
     """OculOS SDK client."""
 
-    def __init__(self, server: str = DEFAULT_SERVER, agent_name: str | None = None):
+    def __init__(
+        self,
+        server: str = DEFAULT_SERVER,
+        workflow_name: str | None = None,
+        agent_name: str | None = None,  # deprecated — use workflow_name
+    ):
         self.server = server.rstrip("/")
-        self.agent_name = agent_name
-        self.agent_id: str | None = None
+        # workflow_name takes precedence; agent_name kept for backward compat
+        self.workflow_name = workflow_name or agent_name
+        self.agent_name = self.workflow_name  # backward-compat alias
+        self._workflow_id: str | None = None
         self._client = httpx.Client(base_url=self.server, timeout=10)
 
-    def register(
+    @property
+    def agent_id(self) -> str | None:
+        return self._workflow_id
+
+    @agent_id.setter
+    def agent_id(self, value: str | None) -> None:
+        self._workflow_id = value
+
+    def register_workflow(
         self,
         name: str | None = None,
         health_url: str | None = None,
@@ -84,12 +104,12 @@ class Oculos:
         model: str | None = None,
         tags: list[str] | None = None,
     ) -> str:
-        """Register this agent with the OculOS server. Returns agent ID."""
-        agent_name = name or self.agent_name
-        if not agent_name:
-            raise ValueError("Agent name is required")
+        """Register this workflow with the OculOS server. Returns a tracking ID."""
+        wf_name = name or self.workflow_name
+        if not wf_name:
+            raise ValueError("Workflow name is required")
 
-        payload: dict[str, Any] = {"name": agent_name}
+        payload: dict[str, Any] = {"name": wf_name}
         if health_url:
             payload["health_url"] = health_url
         if framework:
@@ -103,25 +123,35 @@ class Oculos:
             resp = self._client.post("/api/agents", json=payload)
             if resp.status_code == 201:
                 data = resp.json()
-                self.agent_id = data["id"]
-                self.agent_name = agent_name
-                logger.info("Registered agent '%s' (id=%s)", agent_name, self.agent_id)
-                return self.agent_id
+                self._workflow_id = data["id"]
+                self.workflow_name = wf_name
+                self.agent_name = wf_name
+                logger.info("Registered workflow '%s' (id=%s)", wf_name, self._workflow_id)
+                return self._workflow_id
             elif resp.status_code == 409:
-                # Already exists, get the ID
-                resp = self._client.get(f"/api/agents")
-                for agent in resp.json().get("agents", []):
-                    if agent["name"] == agent_name:
-                        self.agent_id = agent["id"]
-                        self.agent_name = agent_name
-                        return self.agent_id
-                raise RuntimeError(f"Agent '{agent_name}' exists but couldn't retrieve ID")
+                resp = self._client.get("/api/agents")
+                for entry in resp.json().get("agents", []):
+                    if entry["name"] == wf_name:
+                        self._workflow_id = entry["id"]
+                        self.workflow_name = wf_name
+                        self.agent_name = wf_name
+                        return self._workflow_id
+                raise RuntimeError(f"Workflow '{wf_name}' exists but couldn't retrieve ID")
             else:
                 raise RuntimeError(f"Registration failed: {resp.status_code} {resp.text}")
         except httpx.ConnectError:
             logger.warning("OculOS server not reachable at %s — running without monitoring", self.server)
-            self.agent_id = str(uuid.uuid4())
-            return self.agent_id
+            self._workflow_id = str(uuid.uuid4())
+            return self._workflow_id
+
+    def register(self, *args, **kwargs) -> str:
+        """Deprecated — use register_workflow() instead."""
+        warnings.warn(
+            "Oculos.register() is deprecated; use Oculos.register_workflow() instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.register_workflow(*args, **kwargs)
 
     def report_cost(
         self,
@@ -132,12 +162,12 @@ class Oculos:
         tokens_in: int = 0,
         tokens_out: int = 0,
     ) -> None:
-        """Report cost for an invocation."""
-        if not self.agent_id:
+        """Report cost for a run step."""
+        if not self._workflow_id:
             return
 
         record = CostRecord(
-            agent_id=self.agent_id,
+            agent_id=self._workflow_id,
             trace_id=trace_id,
             cost=cost,
             tokens_in=tokens_in,
@@ -150,9 +180,18 @@ class Oculos:
         except httpx.ConnectError:
             logger.debug("Failed to report cost — server unreachable")
 
-    def task(self, name: str, budget: str | None = None) -> TaskContext:
-        """Create a task context for tracking cost and traces."""
-        return TaskContext(self, name, budget)
+    def run(self, name: str, budget: str | None = None) -> RunContext:
+        """Create a run context for tracking cost and progress."""
+        return RunContext(self, name, budget)
+
+    def task(self, name: str, budget: str | None = None) -> RunContext:
+        """Deprecated — use run() instead."""
+        warnings.warn(
+            "Oculos.task() is deprecated; use Oculos.run() instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return self.run(name, budget)
 
     def _send_trace_event(
         self,
@@ -164,11 +203,11 @@ class Oculos:
         tokens_in: int | None = None,
         tokens_out: int | None = None,
     ) -> None:
-        if not self.agent_id:
+        if not self._workflow_id:
             return
 
         event = TraceEvent(
-            agent_id=self.agent_id,
+            agent_id=self._workflow_id,
             trace_id=trace_id,
             event_type=event_type,
             data=data or {},

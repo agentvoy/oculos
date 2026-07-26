@@ -1,4 +1,4 @@
-"""Decorators for instrumenting agent functions."""
+"""Decorators for tracking workflow step execution."""
 
 from __future__ import annotations
 
@@ -11,17 +11,17 @@ from oculos_sdk.types import TraceEventType
 
 
 def track(oculos_client=None, event_type: TraceEventType = TraceEventType.agent_start):
-    """Decorator to track function execution as a trace event.
+    """Decorator to track function execution as a workflow step trace event.
 
     Usage:
         from oculos_sdk import Oculos, track
 
         ax = Oculos(server="http://localhost:9090")
-        ax.register(name="my-agent")
+        ax.register_workflow(name="summarize-pipeline")
 
         @track(ax)
-        def my_function(prompt):
-            return llm.generate(prompt)
+        def summarize(text):
+            return llm.generate(text)
     """
     def decorator(func: Callable) -> Callable:
         @functools.wraps(func)
@@ -33,7 +33,6 @@ def track(oculos_client=None, event_type: TraceEventType = TraceEventType.agent_
             trace_id = str(uuid.uuid4())
             start = time.perf_counter()
 
-            # Send start event
             client._send_trace_event(
                 trace_id=trace_id,
                 event_type=TraceEventType.agent_start,
@@ -44,7 +43,6 @@ def track(oculos_client=None, event_type: TraceEventType = TraceEventType.agent_
                 result = func(*args, **kwargs)
                 duration_ms = (time.perf_counter() - start) * 1000
 
-                # Send complete event
                 client._send_trace_event(
                     trace_id=trace_id,
                     event_type=TraceEventType.agent_complete,
@@ -71,7 +69,6 @@ def track(oculos_client=None, event_type: TraceEventType = TraceEventType.agent_
 
     # Allow @track(client) or @track(client, event_type=...)
     if callable(oculos_client):
-        # Called as @track without arguments — not supported, need client
         raise TypeError("@track requires an OculOS client: @track(oculos_client)")
 
     return decorator

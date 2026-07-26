@@ -19,7 +19,7 @@ export default function LoginPage() {
             </div>
             <div className="text-center">
               <h1 className="text-lg font-bold text-primary">Sign in to OculOS</h1>
-              <p className="text-xs text-muted mt-1">AI workflow platform</p>
+              <p className="text-xs text-muted mt-1">Visual AI workflow builder</p>
             </div>
           </div>
 

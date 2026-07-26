@@ -1,4 +1,4 @@
-"""OculOS CLI — `oculos up`, `oculos status`, `oculos agents`."""
+"""OculOS CLI — `oculos up`, `oculos status`, `oculos workflows`."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ DEFAULT_URL = f"http://localhost:{DEFAULT_PORT}"
 
 @click.group()
 def cli():
-    """OculOS — The control plane for AI agents."""
+    """OculOS — Open-source visual AI workflow builder."""
     pass
 
 
@@ -45,14 +45,14 @@ def up(host: str, port: int, db: str | None, reload: bool):
 @cli.command()
 @click.option("--url", default=DEFAULT_URL, help="OculOS server URL")
 def status(url: str):
-    """Show server status."""
+    """Show server health and workflow run summary."""
     try:
         resp = httpx.get(f"{url}/api/status", timeout=5)
         data = resp.json()
         console.print(f"\n[bold green]  OculOS is running[/bold green]")
-        console.print(f"  Version:  {data['version']}")
-        console.print(f"  Agents:   {data['agents_count']}")
-        console.print(f"  Cost:     ${data['total_cost']:.4f}")
+        console.print(f"  Version:   {data['version']}")
+        console.print(f"  Workflows: {data.get('workflows_count', 0)}")
+        console.print(f"  Runs today:{data.get('runs_today', 0)}")
         console.print()
     except httpx.ConnectError:
         console.print("\n[bold red]  OculOS is not running[/bold red]")
@@ -61,48 +61,45 @@ def status(url: str):
         sys.exit(1)
 
 
+# ── workflows (primary) ───────────────────────────────────────────────────────
+
 @cli.group()
-def agents():
-    """Manage agents."""
+def workflows():
+    """Manage workflows."""
     pass
 
 
-@agents.command("list")
+@workflows.command("list")
 @click.option("--url", default=DEFAULT_URL, help="OculOS server URL")
-def agents_list(url: str):
-    """List all registered agents."""
+def workflows_list(url: str):
+    """List all workflows."""
     try:
-        resp = httpx.get(f"{url}/api/agents", timeout=5)
+        resp = httpx.get(f"{url}/api/workflows", timeout=5)
         data = resp.json()
 
-        if not data["agents"]:
-            console.print("\n  No agents registered yet.\n")
+        if not data:
+            console.print("\n  No workflows yet. Create one in the dashboard.\n")
             return
 
-        table = Table(title="Agents")
+        table = Table(title="Workflows")
         table.add_column("Name", style="bold")
         table.add_column("Status")
-        table.add_column("Framework")
-        table.add_column("Model")
-        table.add_column("Cost", justify="right")
-        table.add_column("Invocations", justify="right")
+        table.add_column("Trigger")
+        table.add_column("ID", style="dim")
 
         status_colors = {
-            "healthy": "green",
-            "degraded": "yellow",
-            "offline": "red",
-            "unknown": "dim",
+            "active":   "green",
+            "inactive": "dim",
+            "draft":    "yellow",
         }
 
-        for agent in data["agents"]:
-            color = status_colors.get(agent["status"], "dim")
+        for wf in data:
+            color = status_colors.get(wf.get("status", ""), "dim")
             table.add_row(
-                agent["name"],
-                f"[{color}]{agent['status']}[/{color}]",
-                agent.get("framework") or "-",
-                agent.get("model") or "-",
-                f"${agent['total_cost']:.4f}",
-                str(agent["total_invocations"]),
+                f"{wf.get('icon', '⚡')} {wf['name']}",
+                f"[{color}]{wf.get('status', '—')}[/{color}]",
+                wf.get("trigger_type") or "—",
+                wf["id"][:8],
             )
 
         console.print()
@@ -114,30 +111,20 @@ def agents_list(url: str):
         sys.exit(1)
 
 
-@agents.command("add")
+@workflows.command("add")
 @click.argument("name")
-@click.option("--health-url", default=None, help="Health check URL")
-@click.option("--framework", default=None, help="Agent framework")
-@click.option("--model", default=None, help="Model name")
+@click.option("--description", default="", help="Workflow description")
 @click.option("--url", default=DEFAULT_URL, help="OculOS server URL")
-def agents_add(name: str, health_url: str | None, framework: str | None, model: str | None, url: str):
-    """Register a new agent."""
+def workflows_add(name: str, description: str, url: str):
+    """Create a new workflow."""
     try:
-        payload = {"name": name}
-        if health_url:
-            payload["health_url"] = health_url
-        if framework:
-            payload["framework"] = framework
-        if model:
-            payload["model"] = model
-
-        resp = httpx.post(f"{url}/api/agents", json=payload, timeout=5)
+        payload = {"name": name, "description": description}
+        resp = httpx.post(f"{url}/api/workflows", json=payload, timeout=5)
         if resp.status_code == 201:
-            agent = resp.json()
-            console.print(f"\n[bold green]  Agent '{name}' registered[/bold green]")
-            console.print(f"  ID: {agent['id']}\n")
-        elif resp.status_code == 409:
-            console.print(f"\n[bold yellow]  Agent '{name}' already exists[/bold yellow]\n")
+            wf = resp.json()
+            console.print(f"\n[bold green]  Workflow '{name}' created[/bold green]")
+            console.print(f"  ID: {wf['id']}")
+            console.print(f"  Open the dashboard to build it visually.\n")
         else:
             console.print(f"\n[bold red]  Error: {resp.text}[/bold red]\n")
 
@@ -146,21 +133,69 @@ def agents_add(name: str, health_url: str | None, framework: str | None, model: 
         sys.exit(1)
 
 
-@agents.command("remove")
-@click.argument("agent_id")
+@workflows.command("remove")
+@click.argument("workflow_id")
 @click.option("--url", default=DEFAULT_URL, help="OculOS server URL")
-def agents_remove(agent_id: str, url: str):
-    """Remove an agent by ID."""
+def workflows_remove(workflow_id: str, url: str):
+    """Delete a workflow by ID."""
     try:
-        resp = httpx.delete(f"{url}/api/agents/{agent_id}", timeout=5)
+        resp = httpx.delete(f"{url}/api/workflows/{workflow_id}", timeout=5)
         if resp.status_code == 204:
-            console.print(f"\n[bold green]  Agent removed[/bold green]\n")
+            console.print(f"\n[bold green]  Workflow removed[/bold green]\n")
         else:
-            console.print(f"\n[bold red]  Agent not found[/bold red]\n")
+            console.print(f"\n[bold red]  Workflow not found[/bold red]\n")
 
     except httpx.ConnectError:
         console.print("\n[bold red]  OculOS is not running[/bold red]\n")
         sys.exit(1)
+
+
+# ── agents (deprecated aliases) ───────────────────────────────────────────────
+
+def _deprecation_notice(old_cmd: str, new_cmd: str) -> None:
+    console.print(
+        f"\n[bold yellow]  Deprecation:[/bold yellow] "
+        f"[dim]`oculos {old_cmd}`[/dim] is deprecated. "
+        f"Use [bold]`oculos {new_cmd}`[/bold] instead.\n"
+    )
+
+
+@cli.group(hidden=True)
+def agents():
+    """[Deprecated] Use `oculos workflows` instead."""
+    pass
+
+
+@agents.command("list")
+@click.option("--url", default=DEFAULT_URL, help="OculOS server URL")
+@click.pass_context
+def agents_list(ctx: click.Context, url: str):
+    """[Deprecated] Use `oculos workflows list`."""
+    _deprecation_notice("agents list", "workflows list")
+    ctx.invoke(workflows_list, url=url)
+
+
+@agents.command("add")
+@click.argument("name")
+@click.option("--health-url", default=None, hidden=True)
+@click.option("--framework", default=None, hidden=True)
+@click.option("--model", default=None, hidden=True)
+@click.option("--url", default=DEFAULT_URL, help="OculOS server URL")
+@click.pass_context
+def agents_add(ctx: click.Context, name: str, health_url, framework, model, url: str):
+    """[Deprecated] Use `oculos workflows add`."""
+    _deprecation_notice("agents add", "workflows add")
+    ctx.invoke(workflows_add, name=name, description="", url=url)
+
+
+@agents.command("remove")
+@click.argument("agent_id")
+@click.option("--url", default=DEFAULT_URL, help="OculOS server URL")
+@click.pass_context
+def agents_remove(ctx: click.Context, agent_id: str, url: str):
+    """[Deprecated] Use `oculos workflows remove`."""
+    _deprecation_notice("agents remove", "workflows remove")
+    ctx.invoke(workflows_remove, workflow_id=agent_id, url=url)
 
 
 if __name__ == "__main__":
