@@ -5,14 +5,14 @@ build-backend = "hatchling.build"
 [project]
 name = "oculos"
 version = "0.1.0"
-description = "The control plane for AI agents — create, monitor, and manage from one dashboard."
+description = "Open-source visual AI workflow builder — drag, connect, and run AI-powered automations."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.10"
 authors = [
     { name = "Chinmay Murugkar" },
 ]
-keywords = ["ai", "agents", "monitoring", "observability", "control-plane"]
+keywords = ["ai", "workflows", "automation", "visual-builder", "no-code"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",

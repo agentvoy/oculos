@@ -1,4 +1,4 @@
-"""FastAPI middleware for auto-instrumenting agents with OculOS."""
+"""FastAPI middleware for auto-tracing workflow service requests with OculOS."""
 
 from __future__ import annotations
 
@@ -21,41 +21,49 @@ TRACE_HEADER = "X-Oculos-Trace-Id"
 
 
 class OculosMiddleware(BaseHTTPMiddleware):
-    """Auto-instruments a FastAPI app with OculOS.
+    """Auto-traces all requests through a FastAPI service with OculOS.
 
     Usage:
         from oculos_sdk.middleware import OculosMiddleware
-        app.add_middleware(OculosMiddleware)
+        app.add_middleware(
+            OculosMiddleware,
+            workflow_name="my-api-service",
+        )
     """
 
     def __init__(
         self,
         app,
         server: str | None = None,
-        agent_name: str | None = None,
+        workflow_name: str | None = None,
         health_url: str | None = None,
+        agent_name: str | None = None,  # deprecated — use workflow_name
     ):
         super().__init__(app)
         self.server = server or os.environ.get("OCULOS_SERVER", "http://localhost:9090")
-        self.agent_name = agent_name or os.environ.get("OCULOS_AGENT_NAME", "unnamed-agent")
+        # OCULOS_WORKFLOW_NAME takes precedence; fall back to deprecated OCULOS_AGENT_NAME
+        self.workflow_name = (
+            workflow_name
+            or agent_name
+            or os.environ.get("OCULOS_WORKFLOW_NAME")
+            or os.environ.get("OCULOS_AGENT_NAME", "unnamed-workflow")
+        )
         self.health_url = health_url
 
         self._client = Oculos(server=self.server)
-        self._client.register(
-            name=self.agent_name,
+        self._client.register_workflow(
+            name=self.workflow_name,
             health_url=self.health_url,
         )
-        logger.info("OculOS middleware initialized (server=%s, agent=%s)", self.server, self.agent_name)
+        logger.info("OculOS middleware initialized (server=%s, workflow=%s)", self.server, self.workflow_name)
 
     async def dispatch(self, request: Request, call_next) -> Response:
-        # Skip health and docs endpoints
         if request.url.path in ("/health", "/docs", "/openapi.json", "/favicon.ico"):
             return await call_next(request)
 
         trace_id = request.headers.get(TRACE_HEADER, str(uuid.uuid4()))
         start = time.perf_counter()
 
-        # Send start event
         self._client._send_trace_event(
             trace_id=trace_id,
             event_type=TraceEventType.agent_start,

@@ -78,8 +78,8 @@ export default function SettingsPage() {
             <p className="text-sm text-primary">{server?.version || '—'}</p>
           </div>
           <div>
-            <p className="text-[10px] text-muted uppercase tracking-wide">Agents</p>
-            <p className="text-sm text-primary">{server?.agents_count ?? 0}</p>
+            <p className="text-[10px] text-muted uppercase tracking-wide">Workflows</p>
+            <p className="text-sm text-primary">{server?.workflows_count ?? 0}</p>
           </div>
           <div>
             <p className="text-[10px] text-muted uppercase tracking-wide">Total Cost</p>

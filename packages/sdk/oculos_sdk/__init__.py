@@ -1,4 +1,4 @@
-"""OculOS SDK — Instrument your AI agents."""
+"""OculOS SDK — Trigger and monitor OculOS workflow runs."""
 
 from oculos_sdk.client import Oculos
 from oculos_sdk.decorators import track
